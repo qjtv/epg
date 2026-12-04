@@ -3,7 +3,7 @@
 
 ## 节目单文件
 
-由 GitHub Actions 自动更新，每天 4 次（北京时间约 00:30 / 06:30 / 12:30 / 18:30）：
+由 GitHub Actions 自动更新，每天 2 次（北京时间 06:30 / 18:30）：
 
 - XML: https://raw.githubusercontent.com/qjtv/epg/main/e.xml
 - 压缩包: https://raw.githubusercontent.com/qjtv/epg/main/e.xml.gz
