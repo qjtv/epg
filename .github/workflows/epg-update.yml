@@ -39,21 +39,56 @@ jobs:
           # 清理
           rm -rf *.xml *.gz temp_* || true
 
-          # 下载
+          # 下载（逐源记录结果，写入 Step Summary）
           INDEX=0
+          printf '| # | 源 | 结果 | XML大小 | 频道 | 节目 |\n' > temp_report.md
+          printf '|---|---|---|---|---|---|\n' >> temp_report.md
           for URL in "${EPG_SOURCES[@]}"; do
             TMP_RAW="temp_${INDEX}.raw"
-            wget -q -T 20 -t 2 -O "$TMP_RAW" "$URL" || true
-            if [ -s "$TMP_RAW" ]; then
-              if file -b "$TMP_RAW" | grep -q gzip; then
-                gunzip -c "$TMP_RAW" > "temp_${INDEX}.xml"
+            STATUS="❌ 下载失败"
+            BYTES="-"; CH="-"; PG="-"
+
+            if wget -q -T 20 -t 2 -O "$TMP_RAW" "$URL"; then
+              if [ -s "$TMP_RAW" ]; then
+                if file -b "$TMP_RAW" | grep -q gzip; then
+                  if gunzip -c "$TMP_RAW" > "temp_${INDEX}.xml"; then
+                    STATUS="✅ 成功 (gzip)"
+                  else
+                    STATUS="❌ 解压失败"
+                    rm -f "temp_${INDEX}.xml"
+                  fi
+                else
+                  mv "$TMP_RAW" "temp_${INDEX}.xml"
+                  STATUS="✅ 成功 (xml)"
+                fi
               else
-                mv "$TMP_RAW" "temp_${INDEX}.xml"
+                STATUS="❌ 空文件"
               fi
             fi
+
+            if [ -f "temp_${INDEX}.xml" ]; then
+              BYTES=$(stat -c%s "temp_${INDEX}.xml" 2>/dev/null || echo "-")
+              CH=$(grep -c '<channel ' "temp_${INDEX}.xml" || true)
+              PG=$(grep -c '<programme ' "temp_${INDEX}.xml" || true)
+            fi
+
+            echo "源 ${INDEX}: ${URL} -> ${STATUS} (${BYTES} bytes, ${CH} 频道 / ${PG} 节目)"
+            printf '| %s | %s | %s | %s | %s | %s |\n' "${INDEX}" "${URL}" "${STATUS}" "${BYTES}" "${CH}" "${PG}" >> temp_report.md
+
             rm -f "$TMP_RAW"
             INDEX=$((INDEX+1))
           done
+
+          # 汇总写入 Actions Summary
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### EPG 源抓取结果（$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M') CST）"
+              echo
+              cat temp_report.md
+              echo
+              echo "有效源：$(ls temp_*.xml 2>/dev/null | wc -l) / ${#EPG_SOURCES[@]}"
+            } > "$GITHUB_STEP_SUMMARY"
+          fi
 
           # 检查有效文件
           if [ $(ls temp_*.xml 2>/dev/null | wc -l) -eq 0 ]; then
@@ -147,6 +182,17 @@ jobs:
 
           # 压缩
           gzip -9 -c e.xml > e.xml.gz
+
+          # 结果统计
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### 合并输出"
+              echo
+              echo "- e.xml：$(stat -c%s e.xml) bytes"
+              echo "- 频道：$(grep -c '<channel ' e.xml || true)"
+              echo "- 节目：$(grep -c '<programme ' e.xml || true)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           # 清理
           rm -rf temp_*
